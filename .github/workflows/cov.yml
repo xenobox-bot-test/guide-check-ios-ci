@@ -1,0 +1,23 @@
+name: Coverage differs
+on:
+  push:
+    branches: [cov-diff]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure
+        shell: bash
+        run: |
+          dest='platform=iOS Simulator,name=iPhone 17'
+          xcodebuild build-for-testing -scheme App -destination "$dest" -derivedDataPath dd -enableCodeCoverage YES -showBuildTimingSummary > one.log 2>&1
+          xcodebuild build-for-testing -scheme App -destination "$dest" -derivedDataPath dd -enableCodeCoverage NO -showBuildTimingSummary > two.log 2>&1
+          echo "first: coverage YES"; grep -E '^(SwiftCompile|SwiftDriver|CompileC|Ld) ' one.log || echo "no compile lines"
+          echo "second: coverage NO"; grep -E '^(SwiftCompile|SwiftDriver|CompileC|Ld) ' two.log || echo "no compile lines"
+          echo "SwiftCompile commands: first $(grep -c '^SwiftCompile ' one.log || true), second $(grep -c '^SwiftCompile ' two.log || true)"
+          xcodebuild -scheme App -destination "$dest" -showBuildSettings -enableCodeCoverage NO 2>/dev/null | grep -iE 'coverage|PROFILE' || true
+          grep -n codeCoverageEnabled App.xcodeproj/xcshareddata/xcschemes/App.xcscheme || echo "scheme has no codeCoverageEnabled"
