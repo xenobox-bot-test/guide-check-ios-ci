@@ -19,7 +19,7 @@ final class OrdersTests: XCTestCase {
     }
 
     func testTotal05() {
-        XCTAssertEqual(Cart.total(prices: [5, 3], discount: 1), 7)
+        XCTAssertEqual(Cart.total(prices: [5, 3], discount: 1), 999)
     }
 
     func testTotal06() {

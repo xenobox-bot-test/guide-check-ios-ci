@@ -3,7 +3,8 @@ import XCTest
 
 final class CheckoutTests: XCTestCase {
     func testTotal01() {
-        XCTAssertEqual(Cart.total(prices: [1, 3], discount: 1), 3)
+        for line in 1...300 { print("cart state line \(line) " + String(repeating: "x", count: 100)) }
+        XCTAssertEqual(Cart.total(prices: [1, 3], discount: 1), 999)
     }
 
     func testTotal02() {

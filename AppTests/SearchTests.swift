@@ -39,6 +39,6 @@ final class SearchTests: XCTestCase {
     }
 
     func testTotal10() {
-        XCTAssertEqual(Cart.total(prices: [10, 3], discount: 1), 12)
+        XCTAssertEqual(Cart.total(prices: [10, 3], discount: 1), 999)
     }
 }
