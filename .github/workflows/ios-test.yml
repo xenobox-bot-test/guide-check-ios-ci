@@ -1,0 +1,53 @@
+name: iOS test
+on:
+  push:
+    branches: [hang, hang-ok]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    env:
+      SCHEME: App
+      SIM_DEVICE: iPhone 17
+      SIM_OS: "27.2"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Find the simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r \
+            --arg os "SimRuntime.iOS-${SIM_OS/./-}" --arg name "$SIM_DEVICE" '
+            [.devices | to_entries[] | select(.key | endswith($os))
+              | .value[] | select(.name == $name) | .udid][0] // empty')
+          if [ -z "$udid" ]; then
+            echo "::error::$SIM_DEVICE with iOS $SIM_OS is not on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID"
+      - name: Boot the simulator
+        timeout-minutes: 5
+        run: xcrun simctl bootstatus "$SIM_UDID" -b
+      - name: Test
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          xcodebuild test-without-building -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/Tests.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Keep the log of a failed test
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-log
+          path: |
+            ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/Tests.xcresult
+          retention-days: 7
