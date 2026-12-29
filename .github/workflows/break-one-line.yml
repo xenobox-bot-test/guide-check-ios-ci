@@ -1,0 +1,27 @@
+name: Break one line
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        required: true
+      old:
+        required: true
+      new:
+        required: true
+      tests:
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    env:
+      SCHEME: App
+      FILE: ${{ inputs.file }}
+      OLD: ${{ inputs.old }}
+      NEW: ${{ inputs.new }}
+      TESTS: ${{ inputs.tests }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/break-one-line.sh "$FILE" "$OLD" "$NEW" "$TESTS"
