@@ -1,0 +1,99 @@
+name: iOS UI tests
+on:
+  push:
+    branches: [split, split-bad]
+permissions:
+  contents: read
+env:
+  SCHEME: App
+  DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app and the tests
+        run: |
+          xcodebuild build-for-testing -scheme "$SCHEME" \
+            -destination "$DESTINATION" -testProductsPath App.xctestproducts
+          tar -czf tests.tar.gz App.xctestproducts
+      - name: List every test
+        run: |
+          xcodebuild test-without-building -testProductsPath App.xctestproducts \
+            -destination "$DESTINATION" -enumerate-tests \
+            -test-enumeration-style flat -test-enumeration-format json \
+            -test-enumeration-output-path all-tests.json
+          jq -r '.values[].enabledTests[].identifier | rtrimstr("()")' all-tests.json | sort > all-tests.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tests
+          path: tests.tar.gz
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: names-all
+          path: all-tests.txt
+          retention-days: 1
+  test:
+    name: test-${{ matrix.part }}
+    needs: build
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: checkout
+            tests: -only-testing:AppTests/CheckoutTests -only-testing:AppTests/OrdersTests
+          - part: rest
+            tests: -skip-testing:AppTests/CheckoutTests -skip-testing:AppTests/OrdersTests
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tests
+      - name: Test
+        run: |
+          tar -xzf tests.tar.gz
+          xcodebuild test-without-building -testProductsPath App.xctestproducts \
+            -destination "$DESTINATION" -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/tests.xcresult" ${{ matrix.tests }}
+      - name: List the tests that ran
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/tests.xcresult" | jq -r '
+            .. | objects | select(.nodeType == "Unit test bundle" or .nodeType == "UI test bundle")
+            | .name as $target | .. | objects | select(.nodeType == "Test Case")
+            | "\($target)/\(.nodeIdentifier | rtrimstr("()"))"' > "ran-${{ matrix.part }}.txt"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: names-${{ matrix.part }}
+          path: ran-${{ matrix.part }}.txt
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: result-${{ matrix.part }}
+          path: ${{ runner.temp }}/tests.xcresult
+  every-test-once:
+    needs: [build, test]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: names-*
+          merge-multiple: true
+      - name: Compare the names
+        run: |
+          sort ran-*.txt > ran.txt
+          sort -u all-tests.txt > all.txt
+          echo "Tests in the project: $(wc -l < all.txt), tests that ran: $(wc -l < ran.txt)"
+          missing=$(comm -23 all.txt <(sort -u ran.txt))
+          twice=$(uniq -d ran.txt)
+          if [ -n "$missing" ]; then echo "::error::Did not run: ${missing//$'\n'/, }"; fi
+          if [ -n "$twice" ]; then echo "::error::Ran in more than one job: ${twice//$'\n'/, }"; fi
+          [ -s all.txt ] && [ -z "$missing" ] && [ -z "$twice" ]
