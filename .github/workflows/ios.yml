@@ -1,0 +1,22 @@
+name: iOS
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - run: git diff --check HEAD^1 HEAD
+  test:
+    if: github.event_name == 'merge_group'
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
