@@ -13,10 +13,22 @@ jobs:
       - name: Measure
         shell: bash
         run: |
-          pod --version; xcodebuild -version
-          for variant in A B C; do
-            code=0
-            (cd pods/$variant && pod lib lint SceneHost.podspec --platforms=ios --allow-warnings --verbose > ../$variant.log 2>&1) || code=$?
-            echo "=== variant $variant exit $code"
-            grep -E "Test Case .*(passed|failed)|Executed [0-9]+ test|UIScene life cycle|encountered an error|TEST (EXECUTE )?(FAILED|SUCCEEDED)|passed validation|did not pass" pods/$variant.log | cut -c1-300 | sort -u | head -20
+          xcodebuild -version
+          gem install --user-install cocoapods -v 1.17.0 --no-document > gem.log 2>&1 || tail -5 gem.log
+          new="$(ruby -e 'puts Gem.user_dir')/bin/pod"
+          for tool in "$(command -v pod)" "$new"; do
+            [ -x "$tool" ] || { echo "missing $tool"; continue; }
+            version=$("$tool" --version)
+            for variant in A B C; do
+              log="$PWD/$version-$variant.log"
+              (cd pods/$variant && "$tool" lib lint SceneHost.podspec --platforms=ios --allow-warnings --no-clean --verbose > "$log" 2>&1) || true
+              workspace=$(grep -oE '/[^`]*App\.xcworkspace' "$log" | tail -1)
+              lint_os=$(grep -oE 'destination [^ ]*( [^ ]+)?' "$log" | sort -u | head -2 | tr '\n' ' ')
+              code=0
+              xcodebuild test -workspace "$workspace" -scheme SceneHost-Unit-Tests -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' CODE_SIGNING_ALLOWED=NO > "$log.27" 2>&1 || code=$?
+              echo "=== CocoaPods $version variant $variant on iOS 27.2: exit $code (lint used: $lint_os)"
+              host=$(find ~/Library/Developer/Xcode/DerivedData -name 'AppHost-*.app' -newer "$log" -maxdepth 7 | head -1)
+              [ -z "$host" ] || { echo "host $(basename "$host")"; plutil -extract UIApplicationSceneManifest raw -o - "$host/Info.plist" 2>&1 | tail -1; }
+              grep -E "Test Case .*(passed|failed)|Executed [0-9]+ test|life cycle|encountered an error|error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)" "$log.27" | cut -c1-300 | sort -u | head -12
+            done
           done
