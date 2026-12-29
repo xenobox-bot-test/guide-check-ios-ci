@@ -13,23 +13,27 @@ jobs:
       - name: Measure
         shell: bash
         run: |
-          xcodebuild -version; pod --version; gem list 2>/dev/null | grep -E '^(xcodeproj|fastlane|cocoapods) '; fastlane --version | tail -1
-          xcodebuild -help | grep -i -A4 convert || true
-          try() { local n=$1; shift; local c=0; "$@" > "$n.log" 2>&1 || c=$?; echo "=== $n exit $c"; grep -iE 'error|exception|unable|not |SUCCEEDED|FAILED|success' "$n.log" | cut -c1-260 | head -6 || true; }
+          xcodebuild -version | tr '\n' ' '; echo; gem list 2>/dev/null | grep -E '^(xcodeproj|fastlane|cocoapods) '
+          export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_OPT_OUT_USAGE=1 FASTLANE_HIDE_CHANGELOG=1
+          top="$PWD"; work="$RUNNER_TEMP/work"; mkdir -p "$work/base"
+          cp -R App AppTests App.xcodeproj "$work/base/"
+          cd "$work/base"
           sed -i '' 's/CURRENT_PROJECT_VERSION = 1;/CURRENT_PROJECT_VERSION = 1; VERSIONING_SYSTEM = "apple-generic";/' App.xcodeproj/project.pbxproj
-          printf "platform :ios, '26.0'\ntarget 'App' do\nend\n" > Podfile
-          export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_OPT_OUT_USAGE=1
-          round() {
-            ls App.xcodeproj
-            try $1-build xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator'
-            try $1-pod pod install
-            try $1-number fastlane run increment_build_number xcodeproj:App.xcodeproj
-            try $1-archive fastlane run build_app project:App.xcodeproj scheme:App skip_codesigning:true skip_package_ipa:true
-          }
-          round old
-          try to-json xcodebuild -convert-project json -project App.xcodeproj
-          cat to-json.log | head -20
-          round json
-          try back xcodebuild -convert-project pbxproj -project App.xcodeproj
-          cat back.log | head -20
-          round back
+          mkdir -p Tiny
+          printf 'public let tiny = 1\n' > Tiny/Tiny.swift
+          printf "Pod::Spec.new do |s|\n s.name='Tiny'\n s.version='1.0.0'\n s.summary='t'\n s.homepage='https://docs.xenobox.dev'\n s.license='MIT'\n s.author='x'\n s.source={:path=>'.'}\n s.ios.deployment_target='15.0'\n s.swift_version='5.0'\n s.source_files='*.swift'\nend\n" > Tiny/Tiny.podspec
+          printf "platform :ios, '26.0'\ntarget 'App' do\n pod 'Tiny', :path => 'Tiny'\nend\n" > Podfile
+          convert() { cp -R "$work/$1" "$work/$2"; code=0; (cd "$work/$2" && xcodebuild -convert-project "$3" -project App.xcodeproj) > "$work/$2.log" 2>&1 || code=$?; echo "=== convert $1 to $2 with '$3': exit $code; files: $(ls "$work/$2/App.xcodeproj" | tr '\n' ' ')"; [ $code = 0 ] || tail -2 "$work/$2.log" | cut -c1-300; }
+          convert base json 'Xcode Project'
+          convert json back 'Xcode 16.0'
+          try() { local form=$1 name=$2 log="$work/$1-$2.log" code=0; shift 2; rm -rf "$work/copy"; cp -R "$work/$form" "$work/copy"; (cd "$work/copy" && "$@") > "$log" 2>&1 || code=$?; echo "=== $form $name: exit $code"; [ $code = 0 ] || { grep -aiE 'error|unable|not find|no such|exception|\[!\]|FAILED' "$log" | grep -av 'Maybe the error' | cut -c1-300 | head -5 || true; }; }
+          pods_then_build() { pod install && xcodebuild build -workspace App.xcworkspace -scheme App -destination 'generic/platform=iOS Simulator'; }
+          number() { fastlane run increment_build_number build_number:7 xcodeproj:App.xcodeproj; r=$?; grep -rhoE 'CURRENT_PROJECT_VERSION"?[ :=]+"?[0-9]+' App.xcodeproj | sort | uniq -c; return $r; }
+          for form in base json back; do
+            try $form build xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator'
+            try $form pod-install pod install
+            try $form pod-install-and-build pods_then_build
+            try $form build-number number
+            grep -a CURRENT_PROJECT_VERSION "$work/$form-build-number.log" | tail -2 || true
+            try $form build-app fastlane run build_app project:App.xcodeproj scheme:App skip_codesigning:true skip_package_ipa:true
+          done
