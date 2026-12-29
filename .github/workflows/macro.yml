@@ -1,0 +1,34 @@
+name: swift-syntax prebuilts
+on:
+  push:
+    branches: [macro]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure
+        shell: bash
+        run: |
+          mkdir -p m/Sources/M && cd m
+          cat > Package.swift <<'P'
+          // swift-tools-version: 6.0
+          import PackageDescription
+          let package = Package(name: "M", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "M", targets: ["M"])],
+            dependencies: [.package(url: "https://github.com/pointfreeco/swift-case-paths", exact: "1.7.2")],
+            targets: [.target(name: "M", dependencies: [.product(name: "CasePaths", package: "swift-case-paths")])])
+          P
+          printf 'import CasePaths\n@CasePathable public enum Step { case one(Int), two(String) }\n' > Sources/M/M.swift
+          xcodebuild -version; defaults read com.apple.dt.Xcode 2>/dev/null | grep -i prebuilt || echo "no prebuilt default set"
+          for run in 1 2 3; do for mode in NO YES; do
+            s=$SECONDS; code=0
+            xcodebuild -resolvePackageDependencies -scheme M -derivedDataPath dd-$run-$mode -IDEPackageEnablePrebuilts $mode > r.log 2>&1 || code=$?
+            r=$((SECONDS-s)); s=$SECONDS
+            xcodebuild build -scheme M -destination 'generic/platform=iOS Simulator' -derivedDataPath dd-$run-$mode -skipMacroValidation -showBuildTimingSummary -IDEPackageEnablePrebuilts $mode > b.log 2>&1 || code=$?
+            echo "run $run prebuilts $mode resolve ${r}s build $((SECONDS-s))s exit $code SwiftSyntax-compile-lines $(grep -c 'SwiftCompile.*[Ss]wift-syntax' b.log || true) prebuilt-dirs $(find dd-$run-$mode -maxdepth 4 -iname '*prebuilt*' | wc -l | tr -d ' ')"
+            [ $code = 0 ] || tail -5 b.log
+            rm -rf dd-$run-$mode
+          done; done
