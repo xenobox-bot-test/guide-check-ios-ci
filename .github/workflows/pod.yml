@@ -1,0 +1,22 @@
+name: CocoaPods test app
+on:
+  push:
+    branches: [pod-host]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure
+        shell: bash
+        run: |
+          pod --version; xcodebuild -version
+          for variant in A B C; do
+            code=0
+            (cd pods/$variant && pod lib lint SceneHost.podspec --platforms=ios --allow-warnings --verbose > ../$variant.log 2>&1) || code=$?
+            echo "=== variant $variant exit $code"
+            grep -E "Test Case .*(passed|failed)|Executed [0-9]+ test|UIScene life cycle|encountered an error|TEST (EXECUTE )?(FAILED|SUCCEEDED)|passed validation|did not pass" pods/$variant.log | cut -c1-300 | sort -u | head -20
+          done
