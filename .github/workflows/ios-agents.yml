@@ -1,0 +1,30 @@
+name: iOS
+on:
+  pull_request:
+  schedule:
+    - cron: '23 18 * * *'
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    env:
+      PR_TESTS: AppTests/CartTests
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        run: |
+          chosen=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            for name in $PR_TESTS; do chosen+=("-only-testing:$name"); done
+          fi
+          xcodebuild test -scheme App \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -resultBundlePath "$RUNNER_TEMP/Tests.xcresult" ${chosen[@]+"${chosen[@]}"}
+      - name: Fail if no test ran
+        run: |
+          ran=$(xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Tests.xcresult" | jq '.passedTests // 0')
+          echo "Passed tests: $ran on $RUNNER_NAME"
+          [ "$ran" -gt 0 ] || { echo "::error::No test ran. Check PR_TESTS"; exit 1; }
