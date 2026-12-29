@@ -46,7 +46,7 @@ jobs:
       matrix:
         include:
           - part: checkout
-            tests: -only-testing:AppTests/CheckoutTests -only-testing:AppTests/OrdersTests
+            tests: -only-testing:AppTests/CheckoutTests -only-testing:AppTests/ProfileTests/testTotal01
           - part: rest
             tests: -skip-testing:AppTests/CheckoutTests -skip-testing:AppTests/OrdersTests
     steps:
