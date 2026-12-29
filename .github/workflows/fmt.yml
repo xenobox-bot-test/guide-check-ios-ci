@@ -1,0 +1,35 @@
+name: Project format
+on:
+  push:
+    branches: [project-format]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure
+        shell: bash
+        run: |
+          xcodebuild -version; pod --version; gem list 2>/dev/null | grep -E '^(xcodeproj|fastlane|cocoapods) '; fastlane --version | tail -1
+          xcodebuild -help | grep -i -A4 convert || true
+          try() { local n=$1; shift; local c=0; "$@" > "$n.log" 2>&1 || c=$?; echo "=== $n exit $c"; grep -iE 'error|exception|unable|not |SUCCEEDED|FAILED|success' "$n.log" | cut -c1-260 | head -6 || true; }
+          sed -i '' 's/CURRENT_PROJECT_VERSION = 1;/CURRENT_PROJECT_VERSION = 1; VERSIONING_SYSTEM = "apple-generic";/' App.xcodeproj/project.pbxproj
+          printf "platform :ios, '26.0'\ntarget 'App' do\nend\n" > Podfile
+          export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_OPT_OUT_USAGE=1
+          round() {
+            ls App.xcodeproj
+            try $1-build xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator'
+            try $1-pod pod install
+            try $1-number fastlane run increment_build_number xcodeproj:App.xcodeproj
+            try $1-archive fastlane run build_app project:App.xcodeproj scheme:App skip_codesigning:true skip_package_ipa:true
+          }
+          round old
+          try to-json xcodebuild -convert-project json -project App.xcodeproj
+          cat to-json.log | head -20
+          round json
+          try back xcodebuild -convert-project pbxproj -project App.xcodeproj
+          cat back.log | head -20
+          round back
