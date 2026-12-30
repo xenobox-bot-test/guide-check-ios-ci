@@ -1,0 +1,77 @@
+name: iOS tests
+on: pull_request
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  SCHEME: App
+  APP: App
+  SIMULATOR: iPhone 17
+jobs:
+  test:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/failure"
+          xcodebuild build-for-testing -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,name=$SIMULATOR" \
+            -resultBundlePath "$RUNNER_TEMP/failure/Build.xcresult" 2>&1 | tee "$RUNNER_TEMP/failure/build.log"
+      - name: Start the simulator
+        timeout-minutes: 5
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r --arg name "$SIMULATOR" \
+            '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name == $name)] | last | .udid // empty')
+          [ -n "$udid" ] || { echo "::error::No simulator is named $SIMULATOR"; exit 1; }
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Stop the simulator during the tests
+        run: |
+          nohup bash -c 'until grep -q testSlow "$RUNNER_TEMP/failure/test.log" 2>/dev/null; do sleep 1; done; xcrun simctl shutdown "$UDID"' > /dev/null 2>&1 &
+      - name: Test
+        timeout-minutes: 15
+        run: |
+          xcodebuild test-without-building -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/failure/Test.xcresult" 2>&1 | tee "$RUNNER_TEMP/failure/test.log"
+      - name: Collect what the failure left
+        if: failure()
+        timeout-minutes: 5
+        run: |
+          cd "$RUNNER_TEMP/failure"
+          keep() {
+            local file=$1 code=0
+            shift
+            "$@" > "$file" 2>&1 || code=$?
+            if [ "$code" -ne 0 ]; then echo "exit code $code: $*" | tee -a "$file"; fi
+          }
+          keep macos.txt sw_vers
+          keep xcode.txt xcodebuild -version
+          keep disk.txt df -h
+          keep simulators.txt xcrun simctl list
+          keep simulator-service.log tail -n 500 "$HOME/Library/Logs/CoreSimulator/CoreSimulator.log"
+          if [ -d Build.xcresult ]; then
+            keep build-results.json xcrun xcresulttool get build-results --path Build.xcresult
+          fi
+          if [ -d Test.xcresult ]; then
+            keep test-results.json xcrun xcresulttool get test-results tests --path Test.xcresult
+            keep attachments.txt xcrun xcresulttool export attachments --path Test.xcresult --output-path attachments
+          fi
+          if [ -n "${UDID:-}" ]; then
+            keep screenshot.txt xcrun simctl io "$UDID" screenshot screenshot.png
+            keep app.log xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate "process == \"$APP\""
+          fi
+          if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
+            keep crashes.txt cp -Rv "$HOME/Library/Logs/DiagnosticReports" crashes
+          fi
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failure-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/failure
+          retention-days: 7

@@ -12,3 +12,9 @@ final class WeakCartTests: XCTestCase {
         _ = Cart.total(prices: [5, 5], discount: 3)
     }
 }
+
+final class SlowTests: XCTestCase {
+    func testSlow() {
+        Thread.sleep(forTimeInterval: 60)
+    }
+}
