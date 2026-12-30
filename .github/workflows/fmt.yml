@@ -1,7 +1,7 @@
 name: Project format
 on:
   push:
-    branches: [project-format]
+    branches: [format-back]
 permissions:
   contents: read
 jobs:
@@ -25,14 +25,19 @@ jobs:
           printf "platform :ios, '26.0'\ntarget 'App' do\n pod 'Tiny', :path => 'Tiny'\nend\n" > Podfile
           convert() { cp -R "$work/$1" "$work/$2"; code=0; (cd "$work/$2" && xcodebuild -convert-project "$3" -project App.xcodeproj) > "$work/$2.log" 2>&1 || code=$?; echo "=== convert $1 to $2 with '$3': exit $code; files: $(ls "$work/$2/App.xcodeproj" | tr '\n' ' ')"; [ $code = 0 ] || tail -2 "$work/$2.log" | cut -c1-300; }
           convert base json 'Xcode Project'
-          convert json back 'Xcode 16.0'
+          convert json back160 'Xcode 16.0'
+          convert json back163 'Xcode 16.3'
+          convert json back153 'Xcode 15.3'
+          cp -R "$work/back160" "$work/back77"
+          sed -i '' -E 's/objectVersion = [0-9]+;/objectVersion = 77;/' "$work/back77/App.xcodeproj/project.pbxproj"
+          for form in base back160 back163 back153 back77; do echo "$form: $(grep -oE '(objectVersion|preferredProjectObjectVersion|compatibilityVersion) = [^;]+' "$work/$form/App.xcodeproj/project.pbxproj" | tr '\n' ' ')"; done
           try() { local form=$1 name=$2 log="$work/$1-$2.log" code=0; shift 2; rm -rf "$work/copy"; cp -R "$work/$form" "$work/copy"; (cd "$work/copy" && "$@") > "$log" 2>&1 || code=$?; echo "=== $form $name: exit $code"; [ $code = 0 ] || { grep -aiE 'error|unable|not find|no such|exception|\[!\]|FAILED' "$log" | grep -av 'Maybe the error' | cut -c1-300 | head -5 || true; }; }
           pods_then_build() { pod install && xcodebuild build -workspace App.xcworkspace -scheme App -destination 'generic/platform=iOS Simulator'; }
           number() { fastlane run increment_build_number build_number:7 xcodeproj:App.xcodeproj; r=$?; grep -rhoE 'CURRENT_PROJECT_VERSION"?[ :=]+"?[0-9]+' App.xcodeproj | sort | uniq -c; return $r; }
-          for form in base json back; do
+          for form in json back160 back163 back153 back77; do
             try $form build xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator'
             try $form pod-install pod install
-            try $form pod-install-and-build pods_then_build
+            [ $form = json ] || try $form pod-install-and-build pods_then_build
             try $form build-number number
             grep -a CURRENT_PROJECT_VERSION "$work/$form-build-number.log" | tail -2 || true
             try $form build-app fastlane run build_app project:App.xcodeproj scheme:App skip_codesigning:true skip_package_ipa:true
