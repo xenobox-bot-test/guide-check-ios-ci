@@ -1,0 +1,11 @@
+name: iOS tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO
