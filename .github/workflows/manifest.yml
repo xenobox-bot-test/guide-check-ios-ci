@@ -32,14 +32,7 @@ jobs:
           fail=0
           swift package resolve > ../r.log 2>&1 || { tail -5 ../r.log; exit 1; }
           git diff --stat -- Package.resolved
-          load=(swift package show-dependencies --format flatlist)
-          measure "swift warm, not counted" env "${clean[@]}" "${load[@]}"
-          echo "packages listed: $(grep -c . ../r.log)"
-          for pair in 1 2 3; do
-            measure "swift pair $pair new run id" env GITHUB_RUN_ID=9000$pair GITHUB_RUN_NUMBER=$pair "${load[@]}"
-            measure "swift pair $pair per-run variables removed" env "${clean[@]}" "${load[@]}"
-          done
-          load=(xcodebuild -list -json -derivedDataPath "$PWD/../dd")
+          load=(xcodebuild -list -json)
           measure "xcodebuild download, not counted" env "${clean[@]}" "${load[@]}"
           for pair in 1 2 3; do
             measure "xcodebuild pair $pair new run id" env GITHUB_RUN_ID=9100$pair GITHUB_RUN_NUMBER=$pair "${load[@]}"
