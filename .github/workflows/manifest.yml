@@ -14,7 +14,7 @@ jobs:
         shell: bash
         run: |
           xcodebuild -version | tr '\n' ' '; swift --version 2>&1 | head -1
-          git init -q t && cd t && git fetch -q --depth 1 https://github.com/tuist/tuist 48893b3b0a7421ead8b6038b87d5b08c8fabdd39 && git checkout -q FETCH_HEAD && git log -1 --format='tuist %H'
+          git init -q t && cd t && git fetch -q --depth 1 https://github.com/SwiftPackageIndex/SwiftPackageIndex-Server 6cd68147550292a93a1d9c5ac07187dd05c8afe1 && git checkout -q FETCH_HEAD && git log -1 --format='app %H'
           echo "pins $(jq '.pins|length' Package.resolved)"
           db=$(find ~/Library/Caches/org.swift.swiftpm -name manifest.db 2>/dev/null | head -1)
           rows() { db=${db:-$(find ~/Library/Caches/org.swift.swiftpm -name manifest.db 2>/dev/null | head -1)}; [ -n "$db" ] && sqlite3 "$db" 'select count(*) from MANIFEST_CACHE' 2>/dev/null || echo none; }
@@ -27,16 +27,22 @@ jobs:
             "$@" > ../r.log 2>&1 || code=$?
             after=$(rows)
             echo "$label: $(perl -MTime::HiRes=time -e "printf '%.1f', time - $s")s rows $before to $after exit $code"
-            [ $code = 0 ] || { grep -iE 'error|fail' ../r.log | head -5 | cut -c1-300; tail -3 ../r.log | cut -c1-300; }
+            [ $code = 0 ] || { fail=1; grep -iE 'error|fail' ../r.log | head -5 | cut -c1-300; tail -3 ../r.log | cut -c1-300; }
           }
-          load=(swift package show-dependencies --force-resolved-versions --format flatlist)
-          measure "download, not counted" "${load[@]}"
-          echo "packages listed: $(wc -l < ../r.log)"
-          measure "warm without per-run variables, not counted" env "${clean[@]}" "${load[@]}"
+          fail=0
+          swift package resolve > ../r.log 2>&1 || { tail -5 ../r.log; exit 1; }
+          git diff --stat -- Package.resolved
+          load=(swift package show-dependencies --format flatlist)
+          measure "swift warm, not counted" env "${clean[@]}" "${load[@]}"
+          echo "packages listed: $(grep -c . ../r.log)"
           for pair in 1 2 3; do
-            measure "pair $pair new run id" env GITHUB_RUN_ID=9000$pair GITHUB_RUN_NUMBER=$pair "${load[@]}"
-            measure "pair $pair per-run variables removed" env "${clean[@]}" "${load[@]}"
+            measure "swift pair $pair new run id" env GITHUB_RUN_ID=9000$pair GITHUB_RUN_NUMBER=$pair "${load[@]}"
+            measure "swift pair $pair per-run variables removed" env "${clean[@]}" "${load[@]}"
           done
-          measure "xcodebuild -list, first" env "${clean[@]}" xcodebuild -list -json
-          measure "xcodebuild -list, again without per-run variables" env "${clean[@]}" xcodebuild -list -json
-          measure "xcodebuild -list, new run id" env GITHUB_RUN_ID=90009 xcodebuild -list -json
+          load=(xcodebuild -list -json -derivedDataPath "$PWD/../dd")
+          measure "xcodebuild download, not counted" env "${clean[@]}" "${load[@]}"
+          for pair in 1 2 3; do
+            measure "xcodebuild pair $pair new run id" env GITHUB_RUN_ID=9100$pair GITHUB_RUN_NUMBER=$pair "${load[@]}"
+            measure "xcodebuild pair $pair per-run variables removed" env "${clean[@]}" "${load[@]}"
+          done
+          exit $fail
