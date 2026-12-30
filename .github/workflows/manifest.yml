@@ -21,19 +21,22 @@ jobs:
           echo "rows at job start: $(rows)"
           clean=(); while IFS= read -r v; do clean+=(-u "$v"); done < <(env | cut -d= -f1 | grep -E '^(GITHUB|RUNNER|ACTIONS|XENOBOX)_')
           echo "variables removed: $((${#clean[@]} / 2))"
-          scheme=$(xcodebuild -list -json 2>/dev/null | jq -r '(.workspace // .project).schemes[0]')
-          echo "scheme $scheme"
           measure() {
             local label=$1 code=0 before after s; shift
             before=$(rows); s=$(perl -MTime::HiRes=time -e 'printf "%.1f", time')
-            "$@" xcodebuild -resolvePackageDependencies -scheme "$scheme" -disableAutomaticPackageResolution -clonedSourcePackagesDirPath "$PWD/../src" > ../r.log 2>&1 || code=$?
+            "$@" > ../r.log 2>&1 || code=$?
             after=$(rows)
             echo "$label: $(perl -MTime::HiRes=time -e "printf '%.1f', time - $s")s rows $before to $after exit $code"
-            [ $code = 0 ] || tail -4 ../r.log | cut -c1-300
+            [ $code = 0 ] || { grep -iE 'error|fail' ../r.log | head -5 | cut -c1-300; tail -3 ../r.log | cut -c1-300; }
           }
-          measure "download, not counted" env
-          measure "warm without per-run variables, not counted" env "${clean[@]}"
+          load=(swift package show-dependencies --force-resolved-versions --format flatlist)
+          measure "download, not counted" "${load[@]}"
+          echo "packages listed: $(wc -l < ../r.log)"
+          measure "warm without per-run variables, not counted" env "${clean[@]}" "${load[@]}"
           for pair in 1 2 3; do
-            measure "pair $pair normal, new run id" env GITHUB_RUN_ID=9000$pair GITHUB_RUN_NUMBER=$pair
-            measure "pair $pair per-run variables removed" env "${clean[@]}"
+            measure "pair $pair new run id" env GITHUB_RUN_ID=9000$pair GITHUB_RUN_NUMBER=$pair "${load[@]}"
+            measure "pair $pair per-run variables removed" env "${clean[@]}" "${load[@]}"
           done
+          measure "xcodebuild -list, first" env "${clean[@]}" xcodebuild -list -json
+          measure "xcodebuild -list, again without per-run variables" env "${clean[@]}" xcodebuild -list -json
+          measure "xcodebuild -list, new run id" env GITHUB_RUN_ID=90009 xcodebuild -list -json
