@@ -63,6 +63,7 @@ jobs:
             keep attachments.txt xcrun xcresulttool export attachments --path Test.xcresult --output-path attachments
           fi
           if [ -n "${UDID:-}" ]; then
+            keep simulator-id.txt echo "$UDID"
             keep screenshot.txt xcrun simctl io "$UDID" screenshot screenshot.png
             keep app.log xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate "process == \"$APP\""
           fi
