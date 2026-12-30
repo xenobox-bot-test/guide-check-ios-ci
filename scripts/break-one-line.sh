@@ -27,8 +27,8 @@ run_tests broken
 git checkout -q -- "$file"
 git diff --exit-code
 
-if grep '^Passed ' "$results/broken.txt"; then
-  echo "::error::These tests still pass with broken code"
+if grep -v '^Failed ' "$results/broken.txt"; then
+  echo "::error::These tests do not fail with broken code"
   exit 1
 fi
 grep '^Failed ' "$results/broken.txt" || { echo "No test ran on the broken code"; exit 2; }
