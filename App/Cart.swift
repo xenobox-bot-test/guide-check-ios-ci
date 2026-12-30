@@ -3,3 +3,9 @@ enum Cart {
         max(0, prices.reduce(0, +) - discount)
     }
 }
+
+final class RecentItems {
+    static let shared = RecentItems()
+    private(set) var items: [String] = []
+    func add(_ item: String) { items.append(item) }
+}
