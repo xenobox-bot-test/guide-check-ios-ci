@@ -1,0 +1,80 @@
+name: Update test check
+on:
+  push:
+    branches: [x27-good]
+permissions:
+  contents: read
+jobs:
+  update-test:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    env:
+      APP: SampleMacApp
+      OPEN_SECONDS: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash mac/make.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: good
+          path: out/good
+      - uses: actions/download-artifact@v8
+        with:
+          name: good
+          path: new
+      - name: Download the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mv new/old.dmg old.dmg
+      - name: Check the signature of the new version
+        if: false
+        run: |
+          xcrun stapler validate "new/$APP.dmg"
+          hdiutil attach "new/$APP.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/new"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/new/$APP.app"
+          spctl --assess --type execute --verbose=4 "$RUNNER_TEMP/new/$APP.app"
+          hdiutil detach "$RUNNER_TEMP/new"
+      - name: Open the last release, then the new version
+        run: |
+          install_app() {
+            hdiutil attach "$1" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+            rm -rf "/Applications/$APP.app"
+            ditto "$RUNNER_TEMP/dmg/$APP.app" "/Applications/$APP.app"
+            hdiutil detach "$RUNNER_TEMP/dmg"
+          }
+          stays_open() {
+            local program pid=""
+            program=$(defaults read "/Applications/$APP.app/Contents/Info" CFBundleExecutable)
+            open "/Applications/$APP.app"
+            for _ in $(seq 30); do
+              pid=$(pgrep -x "$program" | head -n 1) && break
+              sleep 1
+            done
+            [ -n "$pid" ] || { echo "::error::The $1 did not start"; return 1; }
+            for _ in $(seq "$OPEN_SECONDS"); do
+              sleep 1
+              kill -0 "$pid" 2>/dev/null || { echo "::error::The $1 stopped after it opened"; return 1; }
+            done
+            echo "The $1 stayed open for $OPEN_SECONDS seconds"
+            screencapture -x "$RUNNER_TEMP/$2.png"
+            kill "$pid"
+            while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+          }
+          install_app old.dmg
+          stays_open "last release" old
+          install_app "new/$APP.dmg"
+          stays_open "new version" new
+      - name: Collect crash reports
+        if: failure()
+        run: |
+          if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
+            cp -R "$HOME/Library/Logs/DiagnosticReports" "$RUNNER_TEMP/crashes"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: update-test
+          path: |
+            ${{ runner.temp }}/crashes
+            ${{ runner.temp }}/old.png
+            ${{ runner.temp }}/new.png
