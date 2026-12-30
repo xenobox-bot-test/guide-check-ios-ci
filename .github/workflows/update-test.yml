@@ -67,9 +67,12 @@ jobs:
       - name: Collect crash reports
         if: failure()
         run: |
-          if [ -d "$HOME/Library/Logs/DiagnosticReports" ]; then
-            cp -R "$HOME/Library/Logs/DiagnosticReports" "$RUNNER_TEMP/crashes"
-          fi
+          reports="$HOME/Library/Logs/DiagnosticReports"
+          for _ in $(seq 60); do
+            compgen -G "$reports/$APP*.ips" && break
+            sleep 1
+          done
+          if [ -d "$reports" ]; then cp -R "$reports" "$RUNNER_TEMP/crashes"; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
