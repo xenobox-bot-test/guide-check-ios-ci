@@ -2,7 +2,7 @@ name: iOS
 on:
   pull_request:
   schedule:
-    - cron: '12 0 30 12 *'
+    - cron: '55 0 30 12 *'
 permissions:
   contents: read
 jobs:
