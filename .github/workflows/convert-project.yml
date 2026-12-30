@@ -1,0 +1,22 @@
+name: Convert project
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  convert:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Convert the project
+        run: |
+          xcodebuild -convert-project 'Xcode 16.0' -project App.xcodeproj
+          sed -i '' -E 's/objectVersion = [0-9]+;/objectVersion = 77;/' App.xcodeproj/project.pbxproj
+      - name: Build the converted project
+        run: xcodebuild build -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: project-pbxproj
+          path: App.xcodeproj/project.pbxproj
+          if-no-files-found: error
+          retention-days: 1
