@@ -1,0 +1,39 @@
+name: swift-syntax versions
+on:
+  push:
+    branches: [macro-version]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure
+        shell: bash
+        run: |
+          xcodebuild -version | tr '\n' ' '; defaults read com.apple.dt.Xcode IDEPackageEnablePrebuilts 2>/dev/null || echo "prebuilts setting: not set"
+          make_package() {
+            mkdir -p "$1/Sources/M"
+            cat > "$1/Package.swift" <<P
+          // swift-tools-version: 6.0
+          import PackageDescription
+          let package = Package(name: "M", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "M", targets: ["M"])],
+            dependencies: [.package(url: "https://github.com/pointfreeco/swift-case-paths", exact: "1.11.1"), .package(url: "https://github.com/swiftlang/swift-syntax", exact: "$1")],
+            targets: [.target(name: "M", dependencies: [.product(name: "CasePaths", package: "swift-case-paths")])])
+          P
+            printf 'import CasePaths\n@CasePathable public enum Step { case one(Int), two(String) }\n' > "$1/Sources/M/M.swift"
+          }
+          make_package 602.0.0; make_package 603.0.2
+          now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
+          took() { perl -e "printf '%.1f', $2 - $1"; }
+          for config in Debug Release; do for run in 0 1 2 3; do for v in 602.0.0 603.0.2; do
+            cd "$v"; a=$(now)
+            xcodebuild -resolvePackageDependencies -scheme M -derivedDataPath dd > ../r.log 2>&1 || { tail -5 ../r.log; exit 1; }
+            b=$(now)
+            xcodebuild build -scheme M -configuration $config -destination 'generic/platform=iOS Simulator' -derivedDataPath dd -skipMacroValidation > ../b.log 2>&1 || { tail -5 ../b.log; exit 1; }
+            c=$(now)
+            echo "$config run $run swift-syntax $v packages $(took $a $b)s build $(took $b $c)s swift-syntax compile steps $(grep -cE "^SwiftCompile .*from project 'swift-syntax'" ../b.log || true)"
+            rm -rf dd; cd ..
+          done; done; done
