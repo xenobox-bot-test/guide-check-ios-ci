@@ -1,0 +1,37 @@
+name: Capacitor iOS version
+on:
+  push:
+    branches: [capacitor-ios-version]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Make the app
+        run: |
+          mkdir www && echo '<html></html>' > www/index.html
+          echo '{"appId":"com.example.repro","appName":"repro","webDir":"www"}' > capacitor.config.json
+          npm init -y > /dev/null
+          npm i @capacitor/core@9.2.1 @capacitor/ios@9.2.1 @capacitor/cli@9.2.1 ./min-plugin
+          npx cap add ios --packagemanager SPM
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 16.4;/' ios/App/App.xcodeproj/project.pbxproj
+      - name: Build after the sync
+        id: before
+        continue-on-error: true
+        run: |
+          npx cap sync ios
+          grep platforms ios/App/CapApp-SPM/Package.swift
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Build after the version fix
+        run: |
+          npx cap sync ios
+          sed -i '' -E 's/\.iOS\([^)]*\)/.iOS("16.4")/' ios/App/CapApp-SPM/Package.swift
+          grep platforms ios/App/CapApp-SPM/Package.swift
+          xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          echo "before the fix: ${{ steps.before.outcome }}, after the fix: built"
